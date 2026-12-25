@@ -1,10 +1,10 @@
 # Binary Bugfix Specification
 
 Binary Bugfix corrects defects in the Baldur's Gate 3 engine that cannot be resolved through game
-data. This document describes each defect, the behaviour that replaces it, and the file that contains
-the implementation.
+data. This document describes each defect, the behaviour that replaces it, and the file that contains the
+implementation. Entries are listed under the version that introduced them.
 
-## Attack rolls and saving throws
+## Version 0.1.0
 
 ### 1. Reactions preserve critical hit rules
 
@@ -74,8 +74,6 @@ and incur its cost.
 
 **Implementation:** [dll/src/reaction_off_hand.rs](dll/src/reaction_off_hand.rs)
 
-## Spellcasting and targeting
-
 ### 7. Items and scrolls use the highest class spellcasting ability
 
 **Defect:** Spells cast from items and scrolls arbitrarily use the spellcasting ability of the last class acquired
@@ -119,8 +117,6 @@ other surface at the same position. The other surface affects the character as n
 
 **Implementation:** [dll/src/ignored_surfaces.rs](dll/src/ignored_surfaces.rs)
 
-## Combat participation
-
 ### 11. Hidden party members join nearby combat
 
 **Defect:** Sneaking and invisible party members remain outside a nearby combat until they are
@@ -131,8 +127,6 @@ sight rules as other party members. They remain hidden, joining does not direct 
 position, and this behaviour does not initiate combat. Hidden enemies are unaffected.
 
 **Implementation:** [dll/src/hidden_join.rs](dll/src/hidden_join.rs)
-
-## Dialogue and interface
 
 ### 12. Resources remain displayed after a modded resource is removed
 
@@ -145,42 +139,45 @@ resources as normal. The undefined resource is not removed from the character.
 
 **Implementation:** [dll/src/undefined_resources.rs](dll/src/undefined_resources.rs)
 
-### 13. Disguised and Starry Form characters are shown in dialogue
+### 13. Disguised and Starry Form characters are shown in dialog
 
 **Defect:** A character with a status in the `SG_Polymorph` group, such as a disguise or Starry Form, is
-not shown in dialogue unless that character is leading it.
+not shown in dialog unless that character is leading it.
 
-**Replacement behaviour:** These characters are shown in dialogue. Characters remain absent if their
-form cannot take part in dialogue, as indicated by the `SG_DropForNonMutingDialog` group, or if they
+**Replacement behaviour:** These characters are shown in dialog. Characters remain absent if their
+form cannot take part in dialog, as indicated by the `SG_DropForNonMutingDialog` group, or if they
 are in a Wild Shape form.
 
 **Implementation:** [dll/src/polymorph_in_dialogs.rs](dll/src/polymorph_in_dialogs.rs)
 
-### 14. "Hide Failed Perception Rolls" hides all relevant combat log entries
+### 14. "Hide Failed Perception Rolls" hides failed rolls with advantage or disadvantage
 
-**Defect:** With this setting enabled, the combat log still reports a failed roll if it was made with
-advantage or disadvantage, with a substituted ability, or during dialogue. Failed Insight rolls are
-also reported.
+**Defect:** With this setting enabled, the combat log shows failed passive Perception, Survival and
+Investigation rolls during exploration if they were made with advantage or disadvantage, or
+with a substituted ability.
 
-**Replacement behaviour:** With this setting enabled, the combat log omits failed passive Perception,
-Survival, Investigation and Insight rolls in all of these circumstances.
+**Replacement behaviour:** With this setting enabled, the combat log omits all failed passive
+Perception, Insight, Survival and Investigation rolls during exploration.
 
 **Implementation:** [dll/src/failed_roll_log.rs](dll/src/failed_roll_log.rs)
 
-### 15. "Hide Failed Perception Rolls" is applied consistently in dialogue
+### 15. "Hide Failed Perception Rolls" hides failed Perception and Insight rolls in dialog
 
-**Defect:** With this setting enabled, a failed passive roll during dialogue is omitted from the
-dialogue log but still appears in a popup. The dialogue log also omits failed rolls that were not
-passive.
+**Defect:** With this setting enabled, failed passive Perception, Survival and Investigation rolls during
+dialog are omitted from the dialog log, but are still revealed by a popup, its sound, and the combat
+log.
 
-**Replacement behaviour:** With this setting enabled, failed passive Perception, Survival,
-Investigation and Insight rolls are omitted from both the popup and the dialogue log. Failed rolls that
-are not passive are shown. The "Hide Passive Rolls in Dialogues" setting continues to hide all passive
-rolls in dialogue.
+**Replacement behaviour:** With this setting enabled, failed passive Perception and Insight rolls
+during dialog are fully hidden.
+Failed Survival and Investigation rolls are shown, subject to the "Hide Passive Rolls in Dialogues"
+setting.
 
-**Implementation:** [dll/src/failed_dialog_rolls.rs](dll/src/failed_dialog_rolls.rs)
+**Implementation:** [dll/src/failed_dialog_rolls.rs](dll/src/failed_dialog_rolls.rs) and
+[dll/src/failed_roll_log.rs](dll/src/failed_roll_log.rs)
 
-## World
+**Changes:**
+
+- **v0.1.1:** Failed Survival and Investigation rolls are shown instead of hidden.
 
 ### 16. Undiscovered objects remain hidden during loading
 
@@ -191,3 +188,51 @@ mounds, become visible briefly before the loading screen appears.
 Objects discovered during play are revealed as normal.
 
 **Implementation:** [dll/src/hidden_on_unload.rs](dll/src/hidden_on_unload.rs)
+
+## Version 0.1.1
+
+### 17. Invalid mod localization files are reported
+
+**Issue:** The game crashes without explanation while loading a mod's XML localization file if the
+`<contentList>` element contains a comment or text outside a `<content>` element.
+
+**Replacement behaviour:** A message identifies the mod, the `.pak` file if it is packed, the file and the
+line responsible. The game still closes when the message is dismissed. The crash is deliberately not prevented, so that mod
+authors do not unknowingly release files that crash the game for players without Binary Bugfix.
+
+**Implementation:** [dll/src/bad_localization.rs](dll/src/bad_localization.rs)
+
+### 18. Script files with syntax errors are reported
+
+**Issue:** The game crashes without explanation while loading if a `.khn` file in a
+`Scripts/thoth/helpers` folder contains a syntax error. This applies to the folders of active mods and
+to `Data/Scripts/thoth/helpers`, which is loaded regardless of which mods are active.
+
+**Replacement behaviour:** A message identifies the mod and the `.pak` file, where applicable, and the
+file, line and error responsible. The game still closes when the message is dismissed, for the same
+reason as in entry 17. Errors that occur while a script is running do not crash the game and are not
+reported.
+
+**Implementation:** [dll/src/bad_script.rs](dll/src/bad_script.rs)
+
+### 19. Dialog roll bonuses are always displayed
+
+**Defect:** The bonuses that apply to a dialog roll are sometimes missing from the roll screen, with a
+gap in their place. They still apply to the roll. This occurs when the game stutters as the screen
+opens.
+
+**Replacement behaviour:** The bonuses are displayed. After such a stutter, they may appear slightly late
+and without their usual animation.
+
+**Implementation:** [dll/src/card_sequence.rs](dll/src/card_sequence.rs)
+
+### 20. Take All closes the window when no visible items remain
+
+**Defect:** Some characters retain equipment that cannot be looted when they die, and the loot window does
+not show it. Take All attempts to take this equipment as well, and the window remains open because that
+fails.
+
+**Replacement behaviour:** Take All disregards items that the window does not show. The window remains open
+only if an item that it shows could not be taken.
+
+**Implementation:** [dll/src/take_all.rs](dll/src/take_all.rs)

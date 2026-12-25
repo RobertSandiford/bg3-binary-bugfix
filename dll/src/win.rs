@@ -16,6 +16,9 @@ pub const CONTINUE_EXECUTION: i32 = -1;
 pub const CONTINUE_SEARCH: i32 = 0;
 const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 const MEM_COMMIT_AND_RESERVE: u32 = 0x3000;
+const MB_ICONERROR: u32 = 0x10;
+const MB_SETFOREGROUND: u32 = 0x1_0000;
+const MB_TOPMOST: u32 = 0x4_0000;
 
 #[repr(C)]
 pub struct ThreadEntry {
@@ -97,12 +100,22 @@ extern "system" {
         establisher_frame: *mut u64,
         context_pointers: *mut c_void,
     ) -> *mut c_void;
+    pub fn TryAcquireSRWLockShared(lock: *mut usize) -> u8;
+    pub fn ReleaseSRWLockShared(lock: *mut usize);
     pub fn FreeLibraryAndExitThread(module: Module, exit_code: u32) -> !;
 }
 
 #[link(name = "user32")]
 extern "system" {
     pub fn GetAsyncKeyState(key: i32) -> i16;
+    fn MessageBoxW(owner: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
+}
+
+/// Shows a message in front of the game, and waits until the player closes it.
+pub fn show_error(title: &str, text: &str) {
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let kind = MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST;
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), kind) };
 }
 
 pub fn module_path(module: Module) -> Option<PathBuf> {

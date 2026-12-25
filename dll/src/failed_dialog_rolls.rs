@@ -1,11 +1,12 @@
-//! "Hide Failed Perception Rolls" also hides failed passive rolls in dialogs, everywhere.
+//! "Hide Failed Perception Rolls" hides failed passive Perception and Insight rolls in dialogs, everywhere.
 //!
-//! The game only did this in the dialog log, so a failed roll was still in the popup and the combat
-//! log. It also hid failed rolls there that were not passive. The combat log is in `failed_roll_log`,
-//! with the skills. "Hide Passive Rolls in Dialogues" still hides every passive roll.
+//! The game only hid Perception, and only in the dialog log, so a failed roll was still in the popup
+//! and the combat log. It also hid failed Survival and Investigation rolls there, and ones that were not
+//! passive. The combat log is in `failed_roll_log`, with the skills. "Hide Passive Rolls in Dialogues"
+//! still hides every passive roll.
 
-use crate::detour::{absolute_jump, call_target, only_match, Detour};
-use crate::failed_roll_log::HIDDEN_SKILLS;
+use crate::detour::{absolute_jump, call_target, loaded_address, only_match, Detour};
+use crate::failed_roll_log::SKILLS_HIDDEN_EVERYWHERE;
 use crate::win;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -77,7 +78,7 @@ fn find_log_check(code: &[u8]) -> Option<usize> {
 
 /// Code that goes to `hidden` for a passive roll of a hidden skill, and to `shown` for any other.
 fn passive_skill_check(shown: usize, hidden: usize) -> Vec<u8> {
-    let skills = HIDDEN_SKILLS.iter().fold(0u32, |skills, skill| skills | 1 << skill);
+    let skills = SKILLS_HIDDEN_EVERYWHERE.iter().fold(0u32, |skills, skill| skills | 1 << skill);
     let to_hidden = absolute_jump(hidden);
 
     let mut hide_if_skill_matches = LOAD_SKILL.to_vec();
@@ -120,7 +121,7 @@ unsafe extern "system" fn show_popup(popups: usize, entity: usize, roll: *const 
     let has_failed = roll.add(ROLL_SUCCEEDED).read() == 0;
     let skill = roll.add(ROLL_SKILL).read();
     LAST_SKILL.store(skill.into(), Ordering::Relaxed);
-    if has_failed && HIDDEN_SKILLS.contains(&skill) && hides_failed_perception() {
+    if has_failed && SKILLS_HIDDEN_EVERYWHERE.contains(&skill) && hides_failed_perception() {
         HIDDEN_POPUPS.fetch_add(1, Ordering::Relaxed);
         return;
     }
@@ -181,12 +182,6 @@ fn find_popup(code: &[u8]) -> Option<usize> {
     code[start..].starts_with(&POPUP_START).then_some(start)
 }
 
-/// The address in a 7-byte instruction that ends with its distance.
-unsafe fn loaded_address(instruction: *const u8) -> usize {
-    let distance = instruction.add(3).cast::<i32>().read_unaligned();
-    (instruction as usize + 7).wrapping_add_signed(distance as isize)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,9 +197,9 @@ mod tests {
     const NO_SKILL: u8 = 18;
     const EVERY_KIND: [(u8, bool); 6] = [
         (PERCEPTION, true),
-        (SURVIVAL, true),
-        (INVESTIGATION, true),
         (INSIGHT, true),
+        (SURVIVAL, false),
+        (INVESTIGATION, false),
         (HISTORY, false),
         (NO_SKILL, false),
     ];

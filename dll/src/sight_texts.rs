@@ -5,6 +5,7 @@
 
 use crate::attack_sight::{CANT_SEE, TARGET_CANT_SEE_ATTACKER};
 use crate::detour::{call_target, only_match, Detour};
+use crate::game_string::GameString;
 use crate::win;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -80,25 +81,6 @@ static ORIGINAL_LOAD_FOLDER: AtomicUsize = AtomicUsize::new(0);
 static ENGINE: OnceLock<Engine> = OnceLock::new();
 /// For the log: how many times the texts were added.
 pub static TIMES_ADDED: AtomicUsize = AtomicUsize::new(0);
-
-/// `ls::STDString`: up to 15 characters are inside it, more are behind a pointer.
-#[repr(C)]
-struct GameString {
-    characters: [u8; 16],
-    length: u32,
-    capacity: u32,
-}
-
-impl GameString {
-    unsafe fn as_str(&self) -> Option<&str> {
-        let start = if self.capacity < 16 {
-            self.characters.as_ptr()
-        } else {
-            self.characters.as_ptr().cast::<*const u8>().read_unaligned()
-        };
-        std::str::from_utf8(std::slice::from_raw_parts(start, self.length as usize)).ok()
-    }
-}
 
 /// `ls::RuntimeStringHandle`. The function that adds a text takes over the string id.
 #[repr(C)]
@@ -330,19 +312,6 @@ mod tests {
         added
     }
 
-    fn game_string(text: &str) -> GameString {
-        let mut characters = [0; 16];
-        let capacity = if text.len() < 16 {
-            characters[..text.len()].copy_from_slice(text.as_bytes());
-            15
-        } else {
-            let heap = text.to_owned().leak().as_ptr() as u64;
-            characters[..8].copy_from_slice(&heap.to_le_bytes());
-            text.len() as u32
-        };
-        GameString { characters, length: text.len() as u32, capacity }
-    }
-
     fn added() -> Vec<String> {
         let added = std::mem::take(&mut *ADDED.lock().unwrap());
         if !added.is_empty() {
@@ -372,7 +341,7 @@ mod tests {
         let repository = Box::leak(Box::new([0usize; 0x20]));
         repository[REPOSITORY_TEXTS / 8] = TEXTS;
         let localization = Box::leak(Box::new([0u8; LOCALIZATION_LANGUAGE + 0x18]));
-        let german = game_string("German");
+        let german = GameString::new("German");
         localization[LOCALIZATION_LANGUAGE..][..16].copy_from_slice(&german.characters);
         localization[LOCALIZATION_LANGUAGE + 16..][..4].copy_from_slice(&german.length.to_le_bytes());
         localization[LOCALIZATION_LANGUAGE + 20..][..4].copy_from_slice(&german.capacity.to_le_bytes());
@@ -394,7 +363,7 @@ mod tests {
         assert!(added().is_empty(), "nothing is loaded yet");
         let load: LoadFolder = unsafe { std::mem::transmute(function) };
         let after_loading = |folder: &str, is_fallback: bool, is_mod: bool| {
-            assert!(unsafe { load(repository_address, &game_string(folder), is_fallback, is_mod) });
+            assert!(unsafe { load(repository_address, &GameString::new(folder), is_fallback, is_mod) });
             added()
         };
 

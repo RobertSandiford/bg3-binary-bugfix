@@ -42,6 +42,15 @@ pub unsafe fn call_target(instruction: *const u8) -> Option<usize> {
     (instruction.read() == 0xE8).then(|| (instruction as usize + 5).wrapping_add_signed(distance as isize))
 }
 
+/// The address in a 7-byte instruction that ends with its distance.
+///
+/// # Safety
+/// Seven bytes at `instruction` must be readable.
+pub unsafe fn loaded_address(instruction: *const u8) -> usize {
+    let distance = instruction.add(3).cast::<i32>().read_unaligned();
+    (instruction as usize + 7).wrapping_add_signed(distance as isize)
+}
+
 pub struct Detour {
     function: *mut u8,
     replaced: Vec<u8>,

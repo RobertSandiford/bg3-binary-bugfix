@@ -1,6 +1,6 @@
 # Binary Bugfix
 
-BG3 engine patch DLL
+A Baldur's Gate 3 patch to fix engine bugs.
 
 ## Changes
 

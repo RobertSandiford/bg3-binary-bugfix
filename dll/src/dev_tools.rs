@@ -5,10 +5,11 @@
 //! - F7 switches the crit immunity and forced crit fix off and back
 //! - F9 writes which code read the watched status groups
 //! - F10 removes the hooks and unloads, as unload.ps1 does
+//! - F11 goes through: slow frames when roll bonuses appear without the fix, with the fix, and neither
 //! - F12 switches the two beast shape dialog tests off and back (the game's own from load)
 
 use crate::polymorph_check::{GroupTest, BEAST_SHAPE_SITE, NPC_BEAST_SHAPE_SITE};
-use crate::{crit_rules, image_size, log, spell_ability, status_prototype, symbols, watch, win};
+use crate::{card_sequence, card_sequence_trace, crit_rules, image_size, log, spell_ability, status_prototype, symbols, watch, win};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -20,6 +21,7 @@ const F6: i32 = 0x75;
 const F7: i32 = 0x76;
 const F9: i32 = 0x78;
 const F10: i32 = 0x79;
+const F11: i32 = 0x7A;
 const F12: i32 = 0x7B;
 
 pub struct DevTools {
@@ -29,8 +31,10 @@ pub struct DevTools {
     crit_rules_key: Hotkey,
     report_key: Hotkey,
     unload_key: Hotkey,
+    slow_cards_key: Hotkey,
     beast_shape_tests: DialogTests,
     status_watch: Option<StatusWatch>,
+    card_trace: Option<card_sequence_trace::Hooks>,
 }
 
 impl DevTools {
@@ -43,6 +47,8 @@ impl DevTools {
                 None
             }
         };
+        let card_trace = unsafe { card_sequence_trace::Hooks::install(base as *mut u8, image_size(base) as usize) };
+        log(module, if card_trace.is_some() { "tracing card sequences" } else { "card sequence trace: a site was not found" });
         Self {
             module,
             base,
@@ -50,8 +56,10 @@ impl DevTools {
             crit_rules_key: Hotkey::new(F7),
             report_key: Hotkey::new(F9),
             unload_key: Hotkey::new(F10),
+            slow_cards_key: Hotkey::new(F11),
             beast_shape_tests: DialogTests::find(module, base, "beast shape", F12, &[BEAST_SHAPE_SITE, NPC_BEAST_SHAPE_SITE]),
             status_watch,
+            card_trace,
         }
     }
 
@@ -66,6 +74,13 @@ impl DevTools {
             log(self.module, &format!("crit immunity and forced crits are now {state}"));
         }
         self.beast_shape_tests.poll(self.module);
+        if self.slow_cards_key.pressed() {
+            log(self.module, next_slow_cards_mode());
+        }
+        let card_events = card_sequence_trace::EVENTS.lock().map(|mut events| std::mem::take(&mut *events));
+        for event in card_events.unwrap_or_default() {
+            log(self.module, &event);
+        }
         let report_wanted = self.report_key.pressed();
         if let Some(status_watch) = &mut self.status_watch {
             status_watch.refresh(self.module);
@@ -78,6 +93,9 @@ impl DevTools {
 
     pub fn stop(self) {
         self.beast_shape_tests.restore();
+        if let Some(card_trace) = self.card_trace {
+            card_trace.remove();
+        }
         if let Some(status_watch) = self.status_watch {
             status_watch.stop();
         }
@@ -87,6 +105,19 @@ impl DevTools {
 /// Flips a switch and returns its new state.
 fn toggle(switch: &AtomicBool) -> bool {
     !switch.fetch_xor(true, Ordering::Relaxed)
+}
+
+fn next_slow_cards_mode() -> &'static str {
+    let is_slow = card_sequence_trace::SLOW_START.load(Ordering::Relaxed);
+    let is_fixed = card_sequence::ENABLED.load(Ordering::Relaxed);
+    let (slow, fixed, description) = match (is_slow, is_fixed) {
+        (false, _) => (true, false, "roll bonuses: slow frames, fix OFF"),
+        (true, false) => (true, true, "roll bonuses: slow frames, fix on"),
+        (true, true) => (false, true, "roll bonuses: no slow frames, fix on"),
+    };
+    card_sequence_trace::SLOW_START.store(slow, Ordering::Relaxed);
+    card_sequence::ENABLED.store(fixed, Ordering::Relaxed);
+    description
 }
 
 /// A key that counts once per press, together with Ctrl+Shift.

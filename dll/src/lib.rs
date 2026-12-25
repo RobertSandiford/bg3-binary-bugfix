@@ -13,13 +13,22 @@
 //! Sneaking and invisible party members join a fight nearby, and stay hidden.
 //! An action resource left over from a removed mod does not hide a character's other resources.
 //! Hide Failed Perception Rolls also hides combat log lines of rolls with advantage or disadvantage.
-//! It also hides failed passive rolls in dialogs, in both logs and the popup, and includes Insight.
+//! It also hides failed passive Perception and Insight rolls in dialogs, in both logs and the popup.
+//! The dice screen of a dialog roll shows every bonus, also after a slow frame.
+//! Take All closes the window of a body that still has equipment which cannot be looted.
 //! Undiscovered objects stay hidden while the game unloads.
+//! A popup names the mod and line when a comment in a localization file is about to crash the game.
+//! Another does the same for a syntax error in a script.
 //!
 //! The `dev-tools` feature adds hotkeys and investigation tools. build.ps1 builds without it.
 #![allow(non_snake_case)] // the crate is named after the DLL it produces
 
 mod attack_sight;
+mod bad_localization;
+mod bad_script;
+mod card_sequence;
+#[cfg(feature = "dev-tools")]
+mod card_sequence_trace;
 mod cloud_sight;
 mod crit_rules;
 mod detour;
@@ -31,10 +40,13 @@ mod failed_roll_log;
 mod finesse_throws;
 #[cfg(test)]
 mod game_exe;
+mod game_string;
 mod game_version;
 mod hidden_join;
 mod hidden_on_unload;
 mod ignored_surfaces;
+mod mod_path;
+mod packages;
 mod pattern;
 #[cfg(feature = "dev-tools")]
 mod polymorph_check;
@@ -48,6 +60,7 @@ mod status_prototype;
 #[cfg(any(test, feature = "dev-tools"))]
 #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
 mod symbols;
+mod take_all;
 mod undefined_resources;
 #[cfg(feature = "dev-tools")]
 mod watch;
@@ -77,6 +90,27 @@ fn run(module: win::Module) {
     match &text_hook {
         Some(hook) => log(module, &format!("sight text hook at rva 0x{:x}", hook.address() - base)),
         None => log(module, "sight text hook: a function was not found, nothing patched"),
+    }
+    match unsafe { packages::find_manager(base as *const u8, image_size(base) as usize) } {
+        Some(manager) => log(module, &format!("package manager at rva 0x{:x}", manager - base)),
+        None => log(module, "package manager: not found, messages do not name packages"),
+    }
+    let bad_localization_hooks =
+        unsafe { bad_localization::Hooks::install(base as *mut u8, image_size(base) as usize) };
+    match &bad_localization_hooks {
+        Some(hooks) => {
+            let [file, element] = hooks.addresses().map(|address| address - base);
+            log(module, &format!("bad localization hooks at rva 0x{file:x}, 0x{element:x}"));
+        }
+        None => log(module, "bad localization hooks: a site was not found, nothing patched"),
+    }
+    let bad_script_hooks = unsafe { bad_script::Hooks::install(base as *mut u8, image_size(base) as usize) };
+    match &bad_script_hooks {
+        Some(hooks) => {
+            let [compile, check] = hooks.addresses().map(|address| address - base);
+            log(module, &format!("bad script hooks at rva 0x{compile:x}, 0x{check:x}"));
+        }
+        None => log(module, "bad script hooks: a site was not found, nothing patched"),
     }
     let game = unsafe { std::slice::from_raw_parts(base as *const u8, image_size(base) as usize) };
     log(module, &game_version::describe(game));
@@ -179,6 +213,19 @@ fn run(module: win::Module) {
         Some(hook) => log(module, &format!("hidden on unload hook at rva 0x{:x}", hook.address() - base)),
         None => log(module, "hidden on unload hook: a site was not found, nothing patched"),
     }
+    let card_hooks = unsafe { card_sequence::Hooks::install(base as *mut u8, image_size(base) as usize) };
+    match &card_hooks {
+        Some(hooks) => {
+            let [play, changed] = hooks.addresses().map(|address| address - base);
+            log(module, &format!("roll bonus card hooks at rva 0x{play:x}, 0x{changed:x}"));
+        }
+        None => log(module, "roll bonus card hooks: a function was not found, nothing patched"),
+    }
+    let take_all_fix = unsafe { take_all::Fix::install(base as *mut u8, image_size(base) as usize) };
+    match &take_all_fix {
+        Some(fix) => log(module, &format!("take all fix at rva 0x{:x}", fix.address() - base)),
+        None => log(module, "take all fix: the loop was not found, nothing patched"),
+    }
     #[cfg(feature = "dev-tools")]
     let mut dev_tools = dev_tools::DevTools::start(module, base);
 
@@ -190,10 +237,19 @@ fn run(module: win::Module) {
     let mut visibility_seen = (0, 0);
     let mut popups_seen = (0, 0);
     let mut texts_added_seen = 0;
+    let mut started_over_seen = 0;
+    let mut ignored_items_seen = 0;
     loop {
         std::thread::sleep(Duration::from_millis(50));
 
-        for queue in [&crit_rules::EVENTS, &effect_conditions::EVENTS, &spell_ability::EVENTS] {
+        let queues = [
+            &bad_localization::EVENTS,
+            &bad_script::EVENTS,
+            &crit_rules::EVENTS,
+            &effect_conditions::EVENTS,
+            &spell_ability::EVENTS,
+        ];
+        for queue in queues {
             let events = queue.lock().map(|mut events| std::mem::take(&mut *events));
             for event in events.unwrap_or_default() {
                 log(module, &event);
@@ -254,6 +310,18 @@ fn run(module: win::Module) {
             popups_seen = popups;
         }
 
+        let started_over = card_sequence::STARTED_OVER.load(Ordering::Relaxed);
+        if started_over != started_over_seen {
+            log(module, &format!("bonus cards that were missed are shown, {started_over} times so far"));
+            started_over_seen = started_over;
+        }
+
+        let ignored_items = take_all::IGNORED.load(Ordering::Relaxed);
+        if ignored_items != ignored_items_seen {
+            log(module, &format!("take all ignored items that the window does not show, {ignored_items} so far"));
+            ignored_items_seen = ignored_items;
+        }
+
         #[cfg(feature = "dev-tools")]
         if dev_tools.poll() {
             break;
@@ -265,6 +333,12 @@ fn run(module: win::Module) {
     unsafe { win::CloseHandle(unload_request) };
     if let Some(hook) = &text_hook {
         hook.remove();
+    }
+    if let Some(hooks) = &bad_localization_hooks {
+        hooks.remove();
+    }
+    if let Some(hooks) = &bad_script_hooks {
+        hooks.remove();
     }
     if let Some(hooks) = &crit_hooks {
         hooks.remove();
@@ -313,6 +387,12 @@ fn run(module: win::Module) {
     }
     if let Some(hook) = &unload_hook {
         hook.remove();
+    }
+    if let Some(hooks) = &card_hooks {
+        hooks.remove();
+    }
+    if let Some(fix) = &take_all_fix {
+        fix.remove();
     }
     #[cfg(feature = "dev-tools")]
     dev_tools.stop();

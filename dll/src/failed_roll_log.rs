@@ -2,7 +2,8 @@
 //!
 //! The game hides a failed roll if its text is exactly "Perception", "Survival" or "Investigation".
 //! Advantage, a changed ability and being in a dialog add to that text, so those rolls were shown.
-//! With this fix the game compares the skill instead, and hides Insight too.
+//! With this fix the game compares the skill instead, and hides Insight too. In a dialog it only hides
+//! Perception and Insight.
 
 use crate::detour::only_match;
 use crate::win;
@@ -26,8 +27,13 @@ const INVESTIGATION: u8 = 9;
 const INSIGHT: u8 = 14;
 const PERCEPTION: u8 = 16;
 const SURVIVAL: u8 = 17;
-/// The skills whose failed passive rolls the setting hides. The game leaves out Insight.
-pub const HIDDEN_SKILLS: [u8; 4] = [PERCEPTION, SURVIVAL, INVESTIGATION, INSIGHT];
+/// The skills whose failed passive rolls the setting hides. In a dialog these are the ones that would
+/// tell the player that there was something to notice. The game leaves out Insight.
+pub const SKILLS_HIDDEN_EVERYWHERE: [u8; 2] = [PERCEPTION, INSIGHT];
+const SKILLS_HIDDEN_OUTSIDE_DIALOGS: [u8; 2] = [SURVIVAL, INVESTIGATION];
+
+const IS_IN_DIALOG: [u8; 8] = [0x41, 0x80, 0xBE, 0x58, 0x01, 0x00, 0x00, 0x00]; // cmp byte [r14+158h],0
+const JUMP_IF_NOT_EQUAL: [u8; 2] = [0x0F, 0x85];
 
 pub struct Fix {
     comparisons: *mut u8,
@@ -80,12 +86,17 @@ fn jump_target(code: &[u8], distance: usize) -> Option<usize> {
 
 /// Code for `start` that goes to `hidden` for the hidden skills. The dialog setting is checked at `shown`.
 fn skill_comparisons(start: usize, shown: usize, hidden: usize) -> Vec<u8> {
-    let mut code = Vec::new();
-    code.extend(LOAD_SKILL);
-    for skill in HIDDEN_SKILLS {
-        code.extend([COMPARE_SKILL, skill]);
-        jump_to(&mut code, &JUMP_IF_EQUAL, start, hidden);
-    }
+    let hide = |code: &mut Vec<u8>, skills: [u8; 2]| {
+        for skill in skills {
+            code.extend([COMPARE_SKILL, skill]);
+            jump_to(code, &JUMP_IF_EQUAL, start, hidden);
+        }
+    };
+    let mut code = LOAD_SKILL.to_vec();
+    hide(&mut code, SKILLS_HIDDEN_EVERYWHERE);
+    code.extend(IS_IN_DIALOG);
+    jump_to(&mut code, &JUMP_IF_NOT_EQUAL, start, shown);
+    hide(&mut code, SKILLS_HIDDEN_OUTSIDE_DIALOGS);
     jump_to(&mut code, &[JUMP], start, shown);
     code
 }
@@ -228,7 +239,10 @@ mod tests {
             }
             assert!(!is_shown(function, true, PERCEPTION, true, "PerceptionDialogueCheck"));
             assert!(!is_shown(function, true, INSIGHT, true, "InsightDialogueCheck"));
+            assert!(is_shown(function, true, SURVIVAL, true, "SurvivalDialogueCheck"));
+            assert!(is_shown(function, true, INVESTIGATION, true, "InvestigationDialogueCheck"));
             assert!(is_shown(function, true, ARCANA, true, "ArcanaDialogueCheck"));
+            assert!(!is_shown(function, true, INSIGHT, false, "Insight"));
 
             fix.remove();
             assert_eq!(std::slice::from_raw_parts(function, code.len()), code);
