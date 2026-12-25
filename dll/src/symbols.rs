@@ -111,6 +111,8 @@ pub fn loaded_image(file: &[u8]) -> Option<Vec<u8>> {
     let sections = sections(file)?;
     let end = sections.iter().map(|section| section.rva + section.file_size).max()?;
     let mut image = vec![0; end];
+    let headers = file.get(..sections.iter().map(|section| section.file_offset).min()?)?;
+    image[..headers.len()].copy_from_slice(headers);
     for section in &sections {
         let contents = file.get(section.file_offset..section.file_offset + section.file_size)?;
         image[section.rva..section.rva + section.file_size].copy_from_slice(contents);

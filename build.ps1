@@ -24,9 +24,14 @@ function Assert-Success([string]$step) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed, dist not changed." }
 }
 
-$gameExes = 'bg3_dx11.exe', 'bg3.exe' | ForEach-Object { Join-Path $GameFolder $_ }
+$supportedVersion = (Get-Content (Join-Path $dllFolder 'supported-game-version.txt') -Raw).Trim()
+$gameExes ='bg3_dx11.exe', 'bg3.exe' | ForEach-Object { Join-Path $GameFolder $_ }
 foreach ($gameExe in $gameExes) {
     if (-not (Test-Path $gameExe)) { throw "Game exe not found: $gameExe" }
+    $gameVersion = (Get-Item $gameExe).VersionInfo.ProductVersion
+    if ($gameVersion -ne $supportedVersion) {
+        Write-Warning "$gameExe is version $gameVersion, but the fixes were written for $supportedVersion. Expect failed tests."
+    }
 }
 
 Push-Location $dllFolder

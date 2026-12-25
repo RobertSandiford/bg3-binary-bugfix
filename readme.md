@@ -2,6 +2,10 @@
 
 BG3 engine patch DLL
 
+## Changes
+
+See [spec.md](spec.md).
+
 ## Layout
 
 | folder | role |
@@ -13,21 +17,23 @@ BG3 engine patch DLL
 
 ## Building
 
-You need Windows, [Rust](https://rustup.rs) with its default MSVC toolchain, and Baldur's Gate 3.
+Building requires Windows, [Rust](https://rustup.rs) with the default MSVC toolchain, and an installation of
+Baldur's Gate 3.
 
-1. Copy `game-folder.txt.sample` to `game-folder.txt` and put the path of your game's `bin` folder in it.
+1. Copy `game-folder.txt.sample` to `game-folder.txt` and replace its contents with the path of the game's
+   `bin` folder.
 2. Run `.\build.ps1` in PowerShell.
 
-This tests the code against both of the game's exes, then writes `dll/dist/BinaryBugfix.dll`. The tests
-expect the game version the fixes were written for, so they can fail after a game update.
+The script tests the code against both game executables and then writes `dll/dist/BinaryBugfix.dll`. The
+tests are specific to the supported game version, 4.1.1.7854485, and may fail after a game update.
 
-To build without the tests or the game, run `cargo build --release` in `dll`. The DLL is written to
-`dll/target/x86_64-pc-windows-msvc/release`.
+To build without running the tests, run `cargo build --release` in the `dll` folder. This does not require
+the game. The DLL is written to `dll/target/x86_64-pc-windows-msvc/release`.
 
-To build a released version, check out its tag first, for example `git checkout v1.0.0`.
+To build a specific release, first check out the corresponding tag, for example `git checkout v1.0.0`.
 
 ## Installing
 
 1. Install Native Mod Loader: <https://www.nexusmods.com/baldursgate3/mods/944>
 2. Create `BG3/bin/NativeMods` if it does not already exist.
-3. With the game closed, copy the DLL you built, `dll/dist/BinaryBugfix.dll`, to `BG3/bin/NativeMods`.
+3. Copy `dll/dist/BinaryBugfix.dll` to `BG3/bin/NativeMods`. Close the game first if replacing an existing copy.

@@ -31,6 +31,7 @@ mod failed_roll_log;
 mod finesse_throws;
 #[cfg(test)]
 mod game_exe;
+mod game_version;
 mod hidden_join;
 mod hidden_on_unload;
 mod ignored_surfaces;
@@ -77,6 +78,8 @@ fn run(module: win::Module) {
         Some(hook) => log(module, &format!("sight text hook at rva 0x{:x}", hook.address() - base)),
         None => log(module, "sight text hook: a function was not found, nothing patched"),
     }
+    let game = unsafe { std::slice::from_raw_parts(base as *const u8, image_size(base) as usize) };
+    log(module, &game_version::describe(game));
     let crit_hooks = unsafe { crit_rules::Hooks::install(base as *mut u8, image_size(base) as usize) };
     match &crit_hooks {
         Some(hooks) => {
