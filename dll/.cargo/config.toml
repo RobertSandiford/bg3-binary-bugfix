@@ -1,0 +1,6 @@
+# Static CRT, so loading never depends on a VC runtime being on the game's DLL search path.
+[build]
+target = "x86_64-pc-windows-msvc"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
