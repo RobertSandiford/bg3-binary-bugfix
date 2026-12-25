@@ -2,6 +2,13 @@
 
 A Baldur's Gate 3 patch to fix engine bugs.
 
+## Installing
+
+1. Install Native Mod Loader: <https://www.nexusmods.com/baldursgate3/mods/944>
+2. Download the latest zip from the [releases page](https://github.com/RobertSandiford/bg3-binary-bugfix/releases/latest).
+3. Create `BG3/bin/NativeMods` if it does not already exist.
+4. Copy `BinaryBugfix.dll` from the zip to `BG3/bin/NativeMods`. Close the game first if replacing an existing copy.
+
 ## Changes
 
 See [spec.md](spec.md).
@@ -31,9 +38,3 @@ To build without running the tests, run `cargo build --release` in the `dll` fol
 the game. The DLL is written to `dll/target/x86_64-pc-windows-msvc/release`.
 
 To build a specific release, first check out the corresponding tag, for example `git checkout v1.0.0`.
-
-## Installing
-
-1. Install Native Mod Loader: <https://www.nexusmods.com/baldursgate3/mods/944>
-2. Create `BG3/bin/NativeMods` if it does not already exist.
-3. Copy `dll/dist/BinaryBugfix.dll` to `BG3/bin/NativeMods`. Close the game first if replacing an existing copy.
